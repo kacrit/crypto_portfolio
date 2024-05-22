@@ -1,80 +1,62 @@
-class CryptocurrencyPortfolio {
+class Portfolio {
     constructor() {
         this.holdings = new Map();
         this.transactions = [];
     }
 
-    // Add a cryptocurrency holding
-    addHolding(symbol, amount, purchasePrice) {
-        if (this.holdings.has(symbol)) {
-            const existing = this.holdings.get(symbol);
-            const totalAmount = existing.amount + amount;
-            const avgPrice = ((existing.amount * existing.purchasePrice) + (amount * purchasePrice)) / totalAmount;
-            
-            this.holdings.set(symbol, {
-                amount: totalAmount,
-                purchasePrice: avgPrice
-            });
-        } else {
-            this.holdings.set(symbol, {
-                amount: amount,
-                purchasePrice: purchasePrice
-            });
-        }
+    addTransaction(symbol, amount, price, type = 'buy', timestamp = new Date()) {
+        const transaction = {
+            symbol: symbol.toUpperCase(),
+            amount: parseFloat(amount),
+            price: parseFloat(price),
+            type: type.toLowerCase(),
+            timestamp: new Date(timestamp),
+            totalValue: parseFloat(amount) * parseFloat(price)
+        };
 
-        this.transactions.push({
-            type: 'BUY',
-            symbol: symbol,
-            amount: amount,
-            price: purchasePrice,
-            timestamp: new Date().toISOString()
-        });
+        this.transactions.push(transaction);
+        this.updateHoldings(transaction);
+        return transaction;
     }
 
-    // Remove/sell a cryptocurrency holding
-    removeHolding(symbol, amount, sellPrice) {
-        if (!this.holdings.has(symbol)) {
-            throw new Error(`No holdings found for ${symbol}`);
+    updateHoldings(transaction) {
+        const symbol = transaction.symbol;
+        const current = this.holdings.get(symbol) || { amount: 0, totalCost: 0 };
+
+        if (transaction.type === 'buy') {
+            current.amount += transaction.amount;
+            current.totalCost += transaction.totalValue;
+        } else if (transaction.type === 'sell') {
+            current.amount -= transaction.amount;
+            current.totalCost -= transaction.totalValue;
         }
 
-        const holding = this.holdings.get(symbol);
-        
-        if (holding.amount < amount) {
-            throw new Error(`Insufficient ${symbol} holdings`);
-        }
-
-        holding.amount -= amount;
-        
-        if (holding.amount === 0) {
+        if (current.amount <= 0) {
             this.holdings.delete(symbol);
+        } else {
+            this.holdings.set(symbol, current);
         }
-
-        this.transactions.push({
-            type: 'SELL',
-            symbol: symbol,
-            amount: amount,
-            price: sellPrice,
-            timestamp: new Date().toISOString()
-        });
     }
 
-    // Get current portfolio value
-    async getPortfolioValue() {
+    getHoldings() {
+        return Array.from(this.holdings.entries()).map(([symbol, holding]) => ({
+            symbol,
+            amount: holding.amount,
+            averagePrice: holding.totalCost / holding.amount,
+            totalCost: holding.totalCost
+        }));
+    }
+
+    getPortfolioValue(currentPrices) {
         let totalValue = 0;
         let totalCost = 0;
-
-        for (const [symbol, holding] of this.holdings) {
-            try {
-                const currentPrice = await CryptoAPI.getPrice(symbol);
-                const currentValue = holding.amount * currentPrice;
-                const costBasis = holding.amount * holding.purchasePrice;
-                
-                totalValue += currentValue;
-                totalCost += costBasis;
-            } catch (error) {
-                console.error(`Error fetching price for ${symbol}:`, error.message);
-            }
-        }
+        
+        this.getHoldings().forEach(holding => {
+            const currentPrice = currentPrices[holding.symbol] || 0;
+            const currentValue = holding.amount * currentPrice;
+            totalValue += currentValue;
+            totalCost += holding.totalCost;
+        });
 
         return {
             totalValue,
@@ -83,43 +65,6 @@ class CryptocurrencyPortfolio {
             profitLossPercentage: totalCost > 0 ? ((totalValue - totalCost) / totalCost) * 100 : 0
         };
     }
-
-    // Get portfolio summary
-    async getPortfolioSummary() {
-        const portfolioValue = await this.getPortfolioValue();
-        const holdings = [];
-
-        for (const [symbol, holding] of this.holdings) {
-            try {
-                const currentPrice = await CryptoAPI.getPrice(symbol);
-                const currentValue = holding.amount * currentPrice;
-                const costBasis = holding.amount * holding.purchasePrice;
-                const profitLoss = currentValue - costBasis;
-
-                holdings.push({
-                    symbol,
-                    amount: holding.amount,
-                    purchasePrice: holding.purchasePrice,
-                    currentPrice,
-                    currentValue,
-                    costBasis,
-                    profitLoss,
-                    profitLossPercentage: costBasis > 0 ? (profitLoss / costBasis) * 100 : 0
-                });
-            } catch (error) {
-                console.error(`Error fetching price for ${symbol}:`, error.message);
-            }
-        }
-
-        return {
-            ...portfolioValue,
-            holdings,
-            transactionCount: this.transactions.length
-        };
-    }
-
-    // Get transaction history
-    getTransactionHistory() {
-        return [...this.transactions].reverse(); // Return most recent first
-    }
 }
+
+module.exports = Portfolio;
